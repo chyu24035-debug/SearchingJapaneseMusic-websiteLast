@@ -19,7 +19,6 @@ function App() {
   const [message, setMessage] = useState("〇検索結果↓");
   const [results, setResults] = useState([]);
 
-  // -------------------- ヘルパー --------------------
   const timeToSeconds = (timeStr) => {
     const [m, s] = timeStr.split(":").map(Number);
     return m * 60 + s;
@@ -27,120 +26,94 @@ function App() {
 
   const mergeResults = (existing, newResults) => {
     const map = new Map();
-    [...existing, ...newResults].forEach(item => map.set(item.trackId, item));
+    [...existing, ...newResults].forEach(item => {
+      if (item && item.trackId) map.set(item.trackId, item);
+    });
     return Array.from(map.values());
   };
 
-  // -------------------- iTunes検索 --------------------
-  const searchByKeyword = async (kw) => {
-    if (!kw) {
-      alert("検索したいワードを入力してください");
-      return;
+  const safeFetchJSON = async (url) => {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
+      return await res.json();
+    } catch (err) {
+      console.error(err);
+      setMessage("通信エラーが発生しました");
+      return { results: [] };
     }
-    setMessage("検索中...");
-    setResults([]); // 前の結果を消す
+  };
 
+  const searchByKeyword = async (kw) => {
+    if (!kw) return alert("検索したいワードを入力してください");
+    setMessage("検索中...");
+    setResults([]);
     const words = kw.split(" ").filter(w => w.trim() !== "");
     const resultsMap = new Map();
-
     await Promise.all(
       words.map(async (word) => {
-        const url = `https://itunes.apple.com/search?term=${encodeURIComponent(word)}&media=music&limit=20&country=JP`;
-        const res = await fetch(url);
-        const data = await res.json();
-        data.results.forEach(item => resultsMap.set(item.trackId, item));
+        const data = await safeFetchJSON(`https://itunes.apple.com/search?term=${encodeURIComponent(word)}&media=music&limit=20&country=JP`);
+        data.results.forEach(item => item.trackId && resultsMap.set(item.trackId, item));
       })
     );
-
     setResults(Array.from(resultsMap.values()));
     setMessage(`キーワード検索: ${kw}`);
   };
 
   const searchByArtist = async (artistName) => {
-  if (!artistName) {
-    alert("アーティスト名を入力してください");
-    return;
-  }
-  setMessage("検索中...");
-  setResults([]); // 前の結果を消す
-
-  const url = `https://itunes.apple.com/search?term=${encodeURIComponent(artistName)}&media=music&limit=50&country=JP`;
-  const res = await fetch(url);
-  const data = await res.json();
-
-  // artistName でフィルター
-  const filtered = data.results.filter(item =>
-    item.artistName.toLowerCase().includes(artistName.toLowerCase())
-  );
-
-  setResults(filtered);
-  setMessage(`アーティスト検索: ${artistName}`);
-};
-
+    if (!artistName) return alert("アーティスト名を入力してください");
+    setMessage("検索中...");
+    setResults([]);
+    const data = await safeFetchJSON(`https://itunes.apple.com/search?term=${encodeURIComponent(artistName)}&media=music&limit=50&country=JP`);
+    const filtered = data.results.filter(item =>
+      item.artistName?.toLowerCase().includes(artistName.toLowerCase())
+    );
+    setResults(filtered);
+    setMessage(`アーティスト検索: ${artistName}`);
+  };
 
   const searchByTime = async (input) => {
-    if (!input.includes(":")) {
-      alert("4:00 のように入力してください");
-      return;
-    }
+    if (!input.includes(":")) return alert("4:00 のように入力してください");
     const targetSeconds = timeToSeconds(input);
     const minTime = (targetSeconds - 30) * 1000;
     const maxTime = (targetSeconds + 30) * 1000;
-
     setMessage("検索中...");
-    setResults([]); // 前の結果を消す
-
-    const url = "https://itunes.apple.com/search?term=music&media=music&limit=50&country=JP";
-    const res = await fetch(url);
-    const data = await res.json();
-
+    setResults([]);
+    const data = await safeFetchJSON("https://itunes.apple.com/search?term=music&media=music&limit=50&country=JP");
     const filtered = data.results.filter(item => item.trackTimeMillis >= minTime && item.trackTimeMillis <= maxTime);
     setResults(filtered);
     setMessage(`時間検索: ${input}`);
   };
 
-  // -------------------- まとめて検索 --------------------
   const combinedSearch = async () => {
     setMessage("検索中...");
     let combinedResults = [];
-
-    // キーワード検索
+    // キーワード
     if (combinedKeyword.trim()) {
       const words = combinedKeyword.split(" ").filter(w => w.trim() !== "");
       for (const word of words) {
-        const url = `https://itunes.apple.com/search?term=${encodeURIComponent(word)}&media=music&limit=20&country=JP`;
-        const res = await fetch(url);
-        const data = await res.json();
+        const data = await safeFetchJSON(`https://itunes.apple.com/search?term=${encodeURIComponent(word)}&media=music&limit=20&country=JP`);
         combinedResults = mergeResults(combinedResults, data.results);
       }
     }
-
-    // アーティスト検索
+    // アーティスト
     if (combinedArtist.trim()) {
-      const url = `https://itunes.apple.com/search?term=${encodeURIComponent(combinedArtist)}&media=music&limit=20&country=JP`;
-      const res = await fetch(url);
-      const data = await res.json();
+      const data = await safeFetchJSON(`https://itunes.apple.com/search?term=${encodeURIComponent(combinedArtist)}&media=music&limit=20&country=JP`);
       combinedResults = mergeResults(combinedResults, data.results);
     }
-
-    // 時間検索
+    // 時間
     if (combinedTime.trim() && combinedTime.includes(":")) {
       const targetSeconds = timeToSeconds(combinedTime);
       const minTime = (targetSeconds - 15) * 1000;
       const maxTime = (targetSeconds + 15) * 1000;
-
-      const url = "https://itunes.apple.com/search?term=music&media=music&limit=50&country=JP";
-      const res = await fetch(url);
-      const data = await res.json();
+      const data = await safeFetchJSON("https://itunes.apple.com/search?term=music&media=music&limit=50&country=JP");
       const filtered = data.results.filter(item => item.trackTimeMillis >= minTime && item.trackTimeMillis <= maxTime);
       combinedResults = mergeResults(combinedResults, filtered);
     }
-
     setResults(combinedResults);
     setMessage(combinedResults.length === 0 ? "曲が見つかりませんでした" : "まとめて検索結果");
   };
 
-  // -------------------- おすすめプレイリスト --------------------
   const openPlaylist = (key) => {
     window.open(playlistLinks[key], "_blank");
   };
@@ -162,7 +135,7 @@ function App() {
       <input value={time} onChange={(e) => setTime(e.target.value)} placeholder="例：3:30" />
       <button onClick={() => searchByTime(time)}>検索</button>
 
-      <p>条件をしぽって検索</p>
+      <p>条件をしぼって検索</p>
       <input value={combinedArtist} onChange={(e) => setCombinedArtist(e.target.value)} placeholder="例：Mrs.GREEN APPLE" />
       <input value={combinedKeyword} onChange={(e) => setCombinedKeyword(e.target.value)} placeholder="例：雨" />
       <input value={combinedTime} onChange={(e) => setCombinedTime(e.target.value)} placeholder="例：3:30" />
@@ -170,7 +143,7 @@ function App() {
 
       <p className="noBorder">{message}</p>
       <ul>
-        {results.map(item => (
+        {(results || []).map(item => (
           <li key={item.trackId}>
             {item.trackName} / {item.artistName} {item.trackTimeMillis ? `(${Math.floor(item.trackTimeMillis/60000)}:${Math.floor((item.trackTimeMillis % 60000)/1000).toString().padStart(2,"0")})` : ""}
           </li>
